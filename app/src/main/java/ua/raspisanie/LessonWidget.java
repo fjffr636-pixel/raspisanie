@@ -58,29 +58,34 @@ public class LessonWidget extends AppWidgetProvider {
                     .getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 200);
             manager.updateAppWidget(id, build(context, day, now, lessons, height));
         }
-        scheduleTick(context, Schedule.nextChange(lessons, now));
+        // Во время урока раз в минуту двигаем полосу прогресса.
+        int tick = Schedule.nextChange(lessons, now);
+        if (Schedule.current(lessons, now) >= 0) tick = Math.min(tick, now + 1);
+        scheduleTick(context, tick);
     }
 
     private static RemoteViews build(Context context, int day, int now,
                                      List<Schedule.Lesson> lessons, int height) {
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget);
         views.setTextViewText(R.id.title,
-                day < 5 ? Store.DAYS[day] : (day == 5 ? "Суббота" : "Воскресенье"));
+                (day < 5 ? Store.DAYS[day] : (day == 5 ? "Суббота" : "Воскресенье")).toUpperCase());
 
         int cur = Schedule.current(lessons, now);
         int next = Schedule.next(lessons, now);
         String after = "";
 
         if (cur >= 0) {
-            countdown(views, lessons.get(cur).end, "До конца урока %s");
+            countdown(views, lessons.get(cur).end, "До конца урока");
+            Schedule.Lesson l = lessons.get(cur);
+            views.setProgressBar(R.id.progress, 100, (now - l.start) * 100 / (l.end - l.start), false);
+            views.setViewVisibility(R.id.progress, View.VISIBLE);
             after = next >= 0 ? "Дальше: " + label(lessons.get(next)) : "Это последний урок";
         } else if (next >= 0) {
             countdown(views, lessons.get(next).start,
-                    next == 0 ? "До начала уроков %s" : "Перемена, до урока %s");
+                    next == 0 ? "До начала уроков" : "Перемена");
             after = "Дальше: " + label(lessons.get(next));
         } else {
             views.setViewVisibility(R.id.timer, View.GONE);
-            views.setViewVisibility(R.id.status, View.VISIBLE);
             views.setTextViewText(R.id.status,
                     day >= 5 ? "Выходной" : lessons.isEmpty() ? "Уроков нет" : "Уроки закончились");
             for (int step = 1; step <= 7; step++) {
@@ -94,9 +99,13 @@ public class LessonWidget extends AppWidgetProvider {
             }
         }
         views.setTextViewText(R.id.after, after);
+        int remaining = 0;
+        for (Schedule.Lesson l : lessons) if (l.start > now) remaining++;
+        views.setTextViewText(R.id.left, lessons.isEmpty() ? after
+                : remaining > 0 ? "Впереди уроков: " + remaining : "Всего уроков сегодня: " + lessons.size());
 
         // Если все уроки не помещаются, прокручиваем к текущему.
-        int fit = Math.max(1, (height - 90) / 24);
+        int fit = Math.max(1, (height - 135) / 25);
         int focus = cur >= 0 ? cur : (next >= 0 ? next : lessons.size() - 1);
         int first = Math.max(0, Math.min(focus - 1, lessons.size() - fit));
         if (fit == 1) first = Math.max(0, focus);
@@ -122,12 +131,12 @@ public class LessonWidget extends AppWidgetProvider {
     }
 
     /** Живой обратный отсчёт: Android сам обновляет его каждую секунду. */
-    private static void countdown(RemoteViews views, int target, String format) {
+    private static void countdown(RemoteViews views, int target, String caption) {
         long left = at(target) - System.currentTimeMillis();
-        views.setViewVisibility(R.id.status, View.GONE);
+        views.setTextViewText(R.id.status, caption);
         views.setViewVisibility(R.id.timer, View.VISIBLE);
         views.setChronometerCountDown(R.id.timer, true);
-        views.setChronometer(R.id.timer, SystemClock.elapsedRealtime() + left, format, true);
+        views.setChronometer(R.id.timer, SystemClock.elapsedRealtime() + left, null, true);
     }
 
     private static long at(int minutes) {

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <TextView xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/row" android:layout_width="match_parent" android:layout_height="wrap_content"
-    android:paddingStart="6dp" android:paddingEnd="6dp" android:paddingTop="2dp" android:paddingBottom="2dp"
-    android:singleLine="true" android:ellipsize="end" android:textSize="14sp" android:textColor="#FF6B7280" />
+    android:paddingStart="8dp" android:paddingEnd="8dp" android:paddingTop="3dp" android:paddingBottom="3dp"
+    android:singleLine="true" android:ellipsize="end" android:textSize="14sp"
+    android:fontFamily="sans-serif-condensed" android:textColor="#FF565A63"  />
