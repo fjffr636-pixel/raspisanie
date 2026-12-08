@@ -12,18 +12,25 @@ import android.os.SystemClock;
 import android.view.View;
 import android.widget.RemoteViews;
 
-import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.List;
 
 public class LessonWidget extends AppWidgetProvider {
     private static final String TICK = "ua.raspisanie.TICK";
+    private static final String SHOW_DAY = "ua.raspisanie.SHOW_DAY";
+    private static final int[] TABS = {R.id.d0, R.id.d1, R.id.d2, R.id.d3, R.id.d4};
+    /** Сколько держим выбранный день, прежде чем вернуться к сегодняшнему. */
+    private static final long PREVIEW_MS = 60_000;
 
     @Override
     public void onReceive(Context context, Intent intent) {
         super.onReceive(context, intent);
         String action = intent.getAction();
-        // Системные события и наш будильник: перерисовать.
+        if (SHOW_DAY.equals(action)) {
+            int day = intent.getIntExtra("day", 0);
+            Store.preview(context, day == today() ? -1 : day, System.currentTimeMillis() + PREVIEW_MS);
+        }
+        // Системные события, нажатие на день и наш будильник: перерисовать.
         if (!AppWidgetManager.ACTION_APPWIDGET_UPDATE.equals(action)
                 && !AppWidgetManager.ACTION_APPWIDGET_OPTIONS_CHANGED.equals(action)) {
             refresh(context);
@@ -41,57 +48,98 @@ public class LessonWidget extends AppWidgetProvider {
         refresh(context);
     }
 
+    /** 0 = понедельник, 6 = воскресенье. */
+    private static int today() {
+        return (Calendar.getInstance().get(Calendar.DAY_OF_WEEK) + 5) % 7;
+    }
+
     static void refresh(Context context) {
         AppWidgetManager manager = AppWidgetManager.getInstance(context);
         int[] ids = manager.getAppWidgetIds(new ComponentName(context, LessonWidget.class));
         if (ids.length == 0) return;
 
         Calendar cal = Calendar.getInstance();
-        int day = (cal.get(Calendar.DAY_OF_WEEK) + 5) % 7; // 0 = понедельник
+        int day = today();
         int now = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE);
-        List<Schedule.Lesson> lessons = day < 5
-                ? Schedule.parse(Store.get(context, day), null)
-                : new ArrayList<>();
+        List<Schedule.Lesson> lessons = lessons(context, day);
+        int preview = Store.previewDay(context, System.currentTimeMillis());
 
         for (int id : ids) {
             int height = manager.getAppWidgetOptions(id)
-                    .getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 200);
-            manager.updateAppWidget(id, build(context, day, now, lessons, height));
+                    .getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 300);
+            manager.updateAppWidget(id, build(context, day, now, preview, height));
         }
-        // Во время урока раз в минуту двигаем полосу прогресса.
+        // Во время урока и перемены раз в минуту двигаем полосу прогресса.
         int tick = Schedule.nextChange(lessons, now);
-        if (Schedule.current(lessons, now) >= 0) tick = Math.min(tick, now + 1);
-        scheduleTick(context, tick);
+        boolean between = Schedule.next(lessons, now) > 0;
+        if (Schedule.current(lessons, now) >= 0 || between) tick = Math.min(tick, now + 1);
+        long when = at(tick) + 500; // 24:00 Calendar переносит на следующий день
+        if (preview >= 0) when = Math.min(when, Store.previewUntil(context) + 500);
+        scheduleTick(context, when);
     }
 
-    private static RemoteViews build(Context context, int day, int now,
-                                     List<Schedule.Lesson> lessons, int height) {
-        RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget);
-        views.setTextViewText(R.id.title,
-                (day < 5 ? Store.DAYS[day] : (day == 5 ? "Суббота" : "Воскресенье")).toUpperCase());
+    private static List<Schedule.Lesson> lessons(Context context, int day) {
+        return Schedule.parse(day < 5 ? Store.get(context, day) : "", null);
+    }
 
-        int cur = Schedule.current(lessons, now);
-        int next = Schedule.next(lessons, now);
+    private static RemoteViews build(Context context, int today, int now, int preview, int height) {
+        RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget);
+        int shown = preview >= 0 ? preview : today;
+        List<Schedule.Lesson> lessons = lessons(context, shown);
+        boolean live = preview < 0;
+
+        views.setTextViewText(R.id.title,
+                (shown < 5 ? Store.DAYS[shown] : shown == 5 ? "Суббота" : "Воскресенье").toUpperCase());
+        int end = Schedule.dayEnd(lessons);
+        views.setViewVisibility(R.id.ends, end < 0 ? View.GONE : View.VISIBLE);
+        if (end >= 0) views.setTextViewText(R.id.ends, "ДО " + Schedule.time(end));
+
+        for (int i = 0; i < 5; i++) {
+            boolean selected = i == shown;
+            views.setInt(TABS[i], "setBackgroundResource", selected ? R.drawable.tab_selected
+                    : i == today ? R.drawable.tab_today : R.drawable.tab);
+            views.setTextColor(TABS[i], selected ? 0xFF08090B : 0xFFAEB4C0);
+            views.setOnClickPendingIntent(TABS[i], PendingIntent.getBroadcast(context, 10 + i,
+                    new Intent(context, LessonWidget.class).setAction(SHOW_DAY).putExtra("day", i),
+                    PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
+        }
+
+        int cur = live ? Schedule.current(lessons, now) : -1;
+        int next = live ? Schedule.next(lessons, now) : -1;
+        views.setViewVisibility(R.id.live, cur >= 0 ? View.VISIBLE : View.GONE);
+        views.setViewVisibility(R.id.timer, View.GONE);
+        views.setViewVisibility(R.id.progress, View.GONE);
         String after = "";
 
-        if (cur >= 0) {
-            countdown(views, lessons.get(cur).end, "До конца урока");
+        if (!live) {
+            views.setTextViewText(R.id.status,
+                    lessons.isEmpty() ? "РАСПИСАНИЕ" : Schedule.count(lessons.size()).toUpperCase());
+            views.setTextViewText(R.id.subject, lessons.isEmpty() ? "Уроков нет"
+                    : "С " + Schedule.time(lessons.get(0).start) + " до " + Schedule.time(end));
+            if (today < 5) after = "Сегодня — кнопка " + Store.SHORT[today];
+        } else if (cur >= 0) {
             Schedule.Lesson l = lessons.get(cur);
-            views.setProgressBar(R.id.progress, 100, (now - l.start) * 100 / (l.end - l.start), false);
-            views.setViewVisibility(R.id.progress, View.VISIBLE);
+            views.setTextViewText(R.id.status, "ИДЁТ УРОК · ДО " + Schedule.time(l.end));
+            views.setTextViewText(R.id.subject, l.name);
+            countdown(views, l.end);
+            progress(views, l.start, l.end, now);
             after = next >= 0 ? "Дальше: " + label(lessons.get(next)) : "Это последний урок";
         } else if (next >= 0) {
-            countdown(views, lessons.get(next).start,
-                    next == 0 ? "До начала уроков" : "Перемена");
-            after = "Дальше: " + label(lessons.get(next));
+            Schedule.Lesson l = lessons.get(next);
+            views.setTextViewText(R.id.status, (next == 0 ? "ДО НАЧАЛА УРОКОВ" : "ПЕРЕМЕНА")
+                    + " · В " + Schedule.time(l.start));
+            views.setTextViewText(R.id.subject, l.name);
+            countdown(views, l.start);
+            if (next > 0) progress(views, lessons.get(next - 1).end, l.start, now);
+            after = next + 1 < lessons.size()
+                    ? "Потом: " + label(lessons.get(next + 1)) : "Это последний урок";
         } else {
-            views.setViewVisibility(R.id.timer, View.GONE);
-            views.setTextViewText(R.id.status,
-                    day >= 5 ? "Выходной" : lessons.isEmpty() ? "Уроков нет" : "Уроки закончились");
+            views.setTextViewText(R.id.status, today >= 5 ? "ОТДЫХАЕМ" : "СЕГОДНЯ");
+            views.setTextViewText(R.id.subject,
+                    today >= 5 ? "Выходной" : lessons.isEmpty() ? "Уроков нет" : "Уроки закончились");
             for (int step = 1; step <= 7; step++) {
-                int d = (day + step) % 7;
-                if (d >= 5) continue;
-                List<Schedule.Lesson> list = Schedule.parse(Store.get(context, d), null);
+                int d = (today + step) % 7;
+                List<Schedule.Lesson> list = lessons(context, d);
                 if (!list.isEmpty()) {
                     after = (step == 1 ? "Завтра" : Store.DAYS[d]) + ": " + label(list.get(0));
                     break;
@@ -99,25 +147,22 @@ public class LessonWidget extends AppWidgetProvider {
             }
         }
         views.setTextViewText(R.id.after, after);
-        int remaining = 0;
-        for (Schedule.Lesson l : lessons) if (l.start > now) remaining++;
-        views.setTextViewText(R.id.left, lessons.isEmpty() ? after
-                : remaining > 0 ? "Впереди уроков: " + remaining : "Всего уроков сегодня: " + lessons.size());
 
         // Если все уроки не помещаются, прокручиваем к текущему.
-        int fit = Math.max(1, (height - 135) / 25);
-        int focus = cur >= 0 ? cur : (next >= 0 ? next : lessons.size() - 1);
-        int first = Math.max(0, Math.min(focus - 1, lessons.size() - fit));
-        if (fit == 1) first = Math.max(0, focus);
+        int fit = Math.max(0, (height - 170) / 28);
+        int focus = !live ? 0 : cur >= 0 ? cur : next >= 0 ? next : lessons.size() - 1;
+        int first = Math.max(0, Math.min(focus - (fit > 1 ? 1 : 0), lessons.size() - fit));
 
         views.removeAllViews(R.id.list);
         for (int i = first; i < Math.min(lessons.size(), first + fit); i++) {
             Schedule.Lesson l = lessons.get(i);
             int layout = i == cur ? R.layout.row_current
-                    : l.end <= now ? R.layout.row_done : R.layout.row;
+                    : i == next ? R.layout.row_next
+                    : live && l.end <= now ? R.layout.row_done : R.layout.row;
             RemoteViews row = new RemoteViews(context.getPackageName(), layout);
-            row.setTextViewText(R.id.row,
-                    Schedule.time(l.start) + "–" + Schedule.time(l.end) + "  " + l.name);
+            row.setTextViewText(R.id.num, String.valueOf(i + 1));
+            row.setTextViewText(R.id.name, l.name);
+            row.setTextViewText(R.id.time, Schedule.time(l.start) + "–" + Schedule.time(l.end));
             views.addView(R.id.list, row);
         }
 
@@ -130,10 +175,15 @@ public class LessonWidget extends AppWidgetProvider {
         return l.name + " в " + Schedule.time(l.start);
     }
 
+    private static void progress(RemoteViews views, int from, int to, int now) {
+        if (to <= from) return;
+        views.setViewVisibility(R.id.progress, View.VISIBLE);
+        views.setProgressBar(R.id.progress, 1000, Math.max(0, (now - from) * 1000 / (to - from)), false);
+    }
+
     /** Живой обратный отсчёт: Android сам обновляет его каждую секунду. */
-    private static void countdown(RemoteViews views, int target, String caption) {
+    private static void countdown(RemoteViews views, int target) {
         long left = at(target) - System.currentTimeMillis();
-        views.setTextViewText(R.id.status, caption);
         views.setViewVisibility(R.id.timer, View.VISIBLE);
         views.setChronometerCountDown(R.id.timer, true);
         views.setChronometer(R.id.timer, SystemClock.elapsedRealtime() + left, null, true);
@@ -148,12 +198,11 @@ public class LessonWidget extends AppWidgetProvider {
         return c.getTimeInMillis();
     }
 
-    private static void scheduleTick(Context context, int minutes) {
+    private static void scheduleTick(Context context, long when) {
         AlarmManager alarms = context.getSystemService(AlarmManager.class);
         PendingIntent tick = PendingIntent.getBroadcast(context, 0,
                 new Intent(context, LessonWidget.class).setAction(TICK),
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        long when = at(minutes) + 500; // 24:00 Calendar переносит на следующий день
         try {
             alarms.setExactAndAllowWhileIdle(AlarmManager.RTC, when, tick);
         } catch (SecurityException e) {

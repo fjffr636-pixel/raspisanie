@@ -73,6 +73,29 @@ final class Schedule {
         return best;
     }
 
+    /** Обратно в текст: тот же формат, что понимает parse. */
+    static String format(List<Lesson> day) {
+        StringBuilder out = new StringBuilder();
+        for (Lesson l : day) {
+            out.append(time(l.start)).append('-').append(time(l.end))
+                    .append(' ').append(l.name).append('\n');
+        }
+        return out.toString();
+    }
+
+    /** Во сколько заканчивается последний урок, или -1. */
+    static int dayEnd(List<Lesson> day) {
+        int end = -1;
+        for (Lesson l : day) end = Math.max(end, l.end);
+        return end;
+    }
+
+    static String count(int n) {
+        int a = n % 100, b = n % 10;
+        String word = a >= 11 && a <= 14 ? "уроков" : b == 1 ? "урок" : b >= 2 && b <= 4 ? "урока" : "уроков";
+        return n + " " + word;
+    }
+
     static String time(int minutes) {
         return String.format("%02d:%02d", minutes / 60, minutes % 60);
     }

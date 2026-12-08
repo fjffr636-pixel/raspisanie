@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<TextView xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/row" android:layout_width="match_parent" android:layout_height="wrap_content"
-    android:paddingStart="8dp" android:paddingEnd="8dp" android:paddingTop="3dp" android:paddingBottom="3dp"
-    android:singleLine="true" android:ellipsize="end" android:textSize="14sp"
-    android:fontFamily="sans-serif-condensed" android:textColor="#FF565A63"  />
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="26dp"
+    android:layout_marginTop="2dp" android:orientation="horizontal" android:gravity="center_vertical"
+    android:paddingStart="9dp" android:paddingEnd="9dp">
+    <TextView android:id="@+id/num" android:layout_width="18dp" android:layout_height="wrap_content" android:textSize="12sp" android:textColor="#FF3F434D" android:fontFamily="sans-serif-condensed" android:singleLine="true" android:ellipsize="end" android:textStyle="bold|italic"/>
+    <TextView android:id="@+id/name" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+        android:textSize="14sp" android:textColor="#FF575C67" android:textStyle="normal" android:fontFamily="sans-serif-condensed" android:singleLine="true" android:ellipsize="end" />
+    <TextView android:id="@+id/time" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="12sp" android:textColor="#FF4A4E58" android:fontFamily="sans-serif-condensed" android:singleLine="true" android:ellipsize="end" android:textStyle="normal" android:paddingStart="6dp"/>
+</LinearLayout>

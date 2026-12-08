@@ -1,8 +1,12 @@
 <resources>
-    <style name="App" parent="@android:style/Theme.DeviceDefault">
+    <style name="App" parent="@android:style/Theme.DeviceDefault.NoActionBar">
         <item name="android:windowBackground">#FF08090B</item>
         <item name="android:colorAccent">#FFFFFFFF</item>
         <item name="android:statusBarColor">#FF08090B</item>
         <item name="android:navigationBarColor">#FF08090B</item>
+    </style>
+    <!-- Серый акцент, чтобы цифры в выборе времени читались. -->
+    <style name="Picker" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">#FF8F96A6</item>
     </style>
 </resources>
